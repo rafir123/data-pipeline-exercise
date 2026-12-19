@@ -16,3 +16,9 @@ compute_logs:
   class: LocalComputeLogManager
   config:
     base_dir: /opt/dagster/dagster_home/compute_logs
+
+run_coordinator:
+  module: dagster.core.run_coordinator
+  class: QueuedRunCoordinator
+  config:
+    max_concurrent_runs: 1

@@ -1,7 +1,11 @@
+from datetime import timedelta
+
 import dagster as dg
 
 from .assets import company_inventory, network_events
 
+
+INVENTORY_REFRESH_INTERVAL = timedelta(hours=24)
 
 inventory_refresh_job = dg.define_asset_job(
     name="inventory_refresh_job",
@@ -12,7 +16,7 @@ inventory_refresh_job = dg.define_asset_job(
 network_polling_job = dg.define_asset_job(
     name="network_polling_job",
     selection=dg.AssetSelection.assets(network_events),
-    description="Collect, enrich, and publish vendor network observations.",
+    description="Collect and publish vendor network observations.",
 )
 
 bootstrap_job = dg.define_asset_job(
@@ -21,9 +25,8 @@ bootstrap_job = dg.define_asset_job(
         company_inventory,
         network_events,
     ),
-    description="Initialize company inventory and publish network observations.",
+    description="Refresh inventory and publish network observations.",
 )
-
 
 PIPELINE_JOB_NAMES = (
     "inventory_refresh_job",
@@ -35,7 +38,6 @@ PIPELINE_JOB_NAMES = (
 def _get_active_run(
     context: dg.ScheduleEvaluationContext,
 ) -> dg.DagsterRun | None:
-    """Return an active pipeline run, if one exists."""
     active_statuses = [
         dg.DagsterRunStatus.NOT_STARTED,
         dg.DagsterRunStatus.QUEUED,
@@ -61,14 +63,13 @@ def _get_active_run(
 
 @dg.schedule(
     cron_schedule="*/3 * * * *",
-    jobs=[network_polling_job, bootstrap_job],
+    job=bootstrap_job,
     execution_timezone="UTC",
     default_status=dg.DefaultScheduleStatus.RUNNING,
 )
 def network_polling_schedule(
     context: dg.ScheduleEvaluationContext,
 ):
-    """Poll vendor hosts without accumulating overlapping runs."""
     active_run = _get_active_run(context)
 
     if active_run is not None:
@@ -77,63 +78,41 @@ def network_polling_schedule(
             f"({active_run.job_name}) is still active"
         )
 
-    inventory_materialization = (
+    scheduled_time = context.scheduled_execution_time
+
+    if scheduled_time is None:
+        return dg.SkipReason("Scheduled execution time unavailable")
+
+    inventory_key = dg.AssetKey("company_inventory")
+    network_events_key = dg.AssetKey("network_events")
+
+    materialization = (
         context.instance.get_latest_materialization_event(
-            dg.AssetKey("company_inventory")
+            inventory_key
         )
     )
 
-    scheduled_time = context.scheduled_execution_time
-
-    run_key = (
-        scheduled_time.isoformat()
-        if scheduled_time is not None
-        else None
+    refresh_inventory = (
+        materialization is None
+        or scheduled_time.timestamp() - materialization.timestamp
+        >= INVENTORY_REFRESH_INTERVAL.total_seconds()
     )
 
-    if inventory_materialization is None:
+    if refresh_inventory:
         context.log.info(
-            "Company inventory has not been materialized; "
-            "launching bootstrap job"
+            "Inventory is missing or stale; refreshing before polling"
         )
 
-        return dg.RunRequest(
-            run_key=run_key,
-            job_name="bootstrap_job",
-        )
+        selected_assets = [
+            inventory_key,
+            network_events_key,
+        ]
+    else:
+        selected_assets = [network_events_key]
 
     return dg.RunRequest(
-        run_key=run_key,
-        job_name="network_polling_job",
-    )
-
-
-@dg.schedule(
-    cron_schedule="1 0 * * *",
-    job=inventory_refresh_job,
-    execution_timezone="UTC",
-    default_status=dg.DefaultScheduleStatus.RUNNING,
-)
-def inventory_refresh_schedule(
-    context: dg.ScheduleEvaluationContext,
-):
-    """Refresh company inventory independently of network polling."""
-    active_run = _get_active_run(context)
-
-    if active_run is not None:
-        return dg.SkipReason(
-            f"Inventory refresh skipped because "
-            f"{active_run.job_name} is still active"
-        )
-
-    scheduled_time = context.scheduled_execution_time
-
-    return dg.RunRequest(
-        run_key=(
-            scheduled_time.isoformat()
-            if scheduled_time is not None
-            else None
-        ),
+        run_key=scheduled_time.isoformat(),
+        asset_selection=selected_assets,
     )
 
 
@@ -149,7 +128,6 @@ defs = dg.Definitions(
     ],
     schedules=[
         network_polling_schedule,
-        inventory_refresh_schedule,
     ],
     resources={
         "io_manager": dg.FilesystemIOManager(),

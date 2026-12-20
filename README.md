@@ -180,32 +180,6 @@ The application was tested end-to-end using Docker Compose with the original ven
 
 During integration testing, 27 incident openings and 9 recovery events were captured. All recovery events matched their original incident IDs.
 
-## 8. Development and Troubleshooting
-
-### Dagster
-
-Python source files are mounted into the containers. Reload the code location in the Dagster UI after making changes.
-
-View daemon logs:
-
-```bash
-docker compose logs -f dagster-daemon
-```
-
-### Flink
-
-Rebuild and resubmit the Flink job after Java or Maven changes:
-
-```bash
-docker compose up -d --build flink-job
-```
-
-View TaskManager logs:
-
-```bash
-docker compose logs -f taskmanager
-```
-
 ## 9. Stop the Application
 
 ```bash

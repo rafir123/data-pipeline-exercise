@@ -194,15 +194,6 @@ docker compose down -v
 
 **Warning:** The second command deletes persisted application data.
 
-## 10. Limitations and Future Improvements
-
-- Durable Flink checkpoint storage and state restoration across deployments.
-- End-to-end exactly-once delivery; incident publishing currently provides at-least-once delivery.
-- Telemetry freshness handling during extended vendor collection failures.
-- Dead-letter handling for malformed events.
-- Production-scale partitioning, parallelism, and monitoring.
-- Live infrastructure failure testing and long-running validation of inventory refresh.
-
 Incident detection relies on the latest accepted observation. Periodic polling cannot guarantee detection of every short-lived outage or establish continuous failure between observations.
 
 ## Additional Documentation
